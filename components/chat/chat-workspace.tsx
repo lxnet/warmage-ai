@@ -1,0 +1,237 @@
+"use client";
+
+import { Mic, MicOff, Send, Trash2, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { BrandMark } from "@/components/ui/brand";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Disclaimer } from "@/components/ui/disclaimer";
+import { Textarea } from "@/components/ui/textarea";
+import { QUICK_QUESTIONS } from "@/lib/demo";
+import { getRecognition, speak, stopSpeaking } from "@/lib/speech";
+import { cn } from "@/lib/utils";
+
+type Message = { id: string; role: "user" | "assistant"; text: string };
+
+const GREETING: Message = {
+  id: "greeting",
+  role: "assistant",
+  text: "您好！我是暖龄助手。手机怎么用、生活怎么办，都可以问我。我说话的本领还在学习，您可以先试试下面的说话和朗读。",
+};
+
+const PENDING_REPLY =
+  "这个问题我记下啦。回答的本领正在学习中，很快就能用大白话回您。您可以先点上面的「朗读」听听声音。";
+
+let seq = 0;
+const nextId = () => `m${Date.now()}-${seq++}`;
+
+export function ChatWorkspace() {
+  const [messages, setMessages] = useState<Message[]>([GREETING]);
+  const [input, setInput] = useState("");
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  const recRef = useRef<ReturnType<typeof getRecognition>>(null);
+  const booted = useRef(false);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q) send(q);
+    return () => stopSpeaking();
+  }, []);
+
+  function send(text: string) {
+    const t = text.trim();
+    if (!t) return;
+    setMessages((prev) => [
+      ...prev,
+      { id: nextId(), role: "user", text: t },
+      { id: nextId(), role: "assistant", text: PENDING_REPLY },
+    ]);
+    setInput("");
+  }
+
+  function toggleListen() {
+    if (listening) {
+      recRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const rec = getRecognition();
+    if (!rec) {
+      toast.error("您的浏览器还不支持说话", {
+        description: "您先打字问我，或换用 Chrome 浏览器再试",
+      });
+      return;
+    }
+    recRef.current = rec;
+    rec.onresult = (e) => {
+      const transcript = Array.from(e.results)
+        .map((r) => r[0]?.transcript ?? "")
+        .join("");
+      setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+    };
+    rec.onerror = () => {
+      setListening(false);
+      toast.error("刚才没听清", { description: "请再说一遍，或直接打字" });
+    };
+    rec.onend = () => setListening(false);
+    setListening(true);
+    rec.start();
+  }
+
+  function toggleSpeak() {
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    const last = [...messages].reverse().find((m) => m.role === "assistant");
+    if (!last) return;
+    const ok = speak(last.text, () => setSpeaking(false));
+    if (!ok) {
+      toast.error("您的浏览器还不支持朗读", {
+        description: "可以换用 Chrome 浏览器再试",
+      });
+      return;
+    }
+    setSpeaking(true);
+  }
+
+  function clearAll() {
+    stopSpeaking();
+    setSpeaking(false);
+    setMessages([GREETING]);
+    toast("聊天已清空");
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="surface-card flex h-[62vh] min-h-[26rem] flex-col overflow-hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <p className="font-bold text-ink">和暖龄助手对话</p>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleSpeak}
+              aria-pressed={speaking}
+              title="把最新回答读给您听"
+            >
+              {speaking ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
+              <span className="hidden sm:inline">{speaking ? "停止" : "朗读"}</span>
+            </Button>
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button variant="ghost" size="sm" title="清空对话">
+                  <Trash2 className="size-5" aria-hidden />
+                  <span className="hidden sm:inline">清空</span>
+                </Button>
+              </DialogTrigger>
+              <DialogContent title="清空聊天？" description="现在的聊天内容会被删掉。">
+                <div className="flex justify-end gap-2">
+                  <DialogClose asChild>
+                    <Button variant="secondary">取消</Button>
+                  </DialogClose>
+                  <DialogClose asChild>
+                    <Button variant="danger" onClick={clearAll}>
+                      清空
+                    </Button>
+                  </DialogClose>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 py-4">
+          <div className="flex flex-col gap-3">
+            {messages.map((m) => (
+              <div
+                key={m.id}
+                className={cn("flex gap-2", m.role === "user" ? "justify-end" : "justify-start")}
+              >
+                {m.role === "assistant" ? (
+                  <BrandMark className="mt-1 size-8 shrink-0" />
+                ) : null}
+                <div
+                  className={cn(
+                    "max-w-[80%] rounded-2xl px-4 py-2.5 leading-relaxed",
+                    m.role === "user"
+                      ? "bg-primary-strong text-white"
+                      : "bg-surface2 text-ink",
+                  )}
+                >
+                  {m.text}
+                  {m.role === "assistant" && m.id !== "greeting" ? (
+                    <Badge tone="warn" className="mt-2 block w-fit px-2 py-0 text-xs">
+                      回答本领还在学
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+            <div ref={endRef} />
+          </div>
+        </div>
+
+        <div className="border-t border-line px-4 py-3">
+          <div className="mb-2 flex flex-wrap gap-2">
+            {QUICK_QUESTIONS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => send(q)}
+                className="rounded-pill border border-line bg-surface px-3 py-1 text-sm text-muted transition-colors hover:border-primary hover:text-primary-strong"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-end gap-2">
+            <Button
+              variant={listening ? "danger" : "secondary"}
+              onClick={toggleListen}
+              aria-pressed={listening}
+              title={listening ? "停止语音输入" : "语音输入"}
+              className={cn("shrink-0", listening && "animate-pulse")}
+            >
+              {listening ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
+            </Button>
+            <Textarea
+              rows={2}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send(input);
+                }
+              }}
+              placeholder={listening ? "正在听您说话…" : "在这里写下您想问的"}
+              aria-label="输入您的问题"
+              className="flex-1"
+            />
+            <Button onClick={() => send(input)} disabled={!input.trim()} title="发送" className="shrink-0">
+              <Send className="size-5" aria-hidden />
+            </Button>
+          </div>
+        </div>
+      </div>
+      <Disclaimer variant="general" />
+    </div>
+  );
+}
