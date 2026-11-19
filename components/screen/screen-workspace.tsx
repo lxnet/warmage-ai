@@ -1,15 +1,16 @@
 "use client";
 
 import { Image as ImageIcon, ListChecks, Pointer, ScanEye } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AnnotationOverlay } from "@/components/screen/annotation-overlay";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DevelopingNotice } from "@/components/ui/developing-notice";
 import { Disclaimer } from "@/components/ui/disclaimer";
 import { StepList } from "@/components/ui/step-list";
 import { UploadDropzone } from "@/components/ui/upload-dropzone";
+import { imageDataUrl, requestAnalysis } from "@/lib/analysis-client";
+import type { ScreenGuide } from "@/lib/types";
 import { DEMO_SCREEN } from "@/lib/demo";
 
 const HOW = [
@@ -24,7 +25,10 @@ export function ScreenWorkspace() {
   const [demo, setDemo] = useState(false);
   const [example, setExample] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [showNotice, setShowNotice] = useState(false);
+  const [result, setResult] = useState<ScreenGuide | null>(null);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
 
   const previewUrl = useMemo(
     () => (file ? URL.createObjectURL(file) : null),
@@ -43,7 +47,10 @@ export function ScreenWorkspace() {
     setFile(f);
     setDemo(false);
     setExample(false);
-    setShowNotice(false);
+    pending.current?.abort();
+    setAnalyzing(false);
+    setResult(null);
+    setError("");
     toast.success("照片选好了", { description: f.name });
   }
 
@@ -51,25 +58,47 @@ export function ScreenWorkspace() {
     setFile(null);
     setDemo(true);
     setExample(true);
-    setShowNotice(false);
-    toast("先看一个例子", { description: "这是演示用的例子，真正的分析还在准备中" });
+    pending.current?.abort();
+    setAnalyzing(false);
+    setResult(null);
+    setError("");
+    toast("先看一个例子", { description: "这是预设示例，也可以点击「帮我看看」进行实时分析" });
   }
 
   function clear() {
     setFile(null);
     setDemo(false);
     setExample(false);
-    setShowNotice(false);
+    pending.current?.abort();
+    setAnalyzing(false);
+    setResult(null);
+    setError("");
   }
 
-  function analyze() {
+  async function analyze() {
     if (!hasImage || analyzing) return;
+    const controller = new AbortController();
+    pending.current?.abort();
+    pending.current = controller;
     setAnalyzing(true);
-    window.setTimeout(() => {
-      setAnalyzing(false);
-      setShowNotice(true);
-    }, 700);
+    setError("");
+    setResult(null);
+    setExample(false);
+    try {
+      const image = file
+        ? await imageDataUrl(file)
+        : await imageDataUrl(await (await fetch("/demo/hospital.png", { signal: controller.signal })).blob());
+      if (controller.signal.aborted) return;
+      const guide = await requestAnalysis<ScreenGuide>("screen", { image }, controller.signal);
+      if (!controller.signal.aborted) setResult(guide);
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "分析失败，请稍后重试");
+    } finally {
+      if (pending.current === controller) setAnalyzing(false);
+    }
   }
+
+  const guide = example ? DEMO_SCREEN : result;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -103,14 +132,14 @@ export function ScreenWorkspace() {
             <AnnotationOverlay
               src={imageUrl!}
               alt={demo ? "医院预约挂号页面示例" : "您选的照片"}
-              regions={example ? DEMO_SCREEN.highlights : []}
+              regions={guide?.highlights ?? []}
             />
-            {example ? (
+            {guide ? (
               <div className="rounded-2xl bg-surface2 p-4">
                 <p className="mb-3 leading-relaxed text-ink">
-                  {DEMO_SCREEN.summary}
+                  {guide.summary}
                 </p>
-                <StepList steps={DEMO_SCREEN.steps} />
+                <StepList steps={guide.steps} />
               </div>
             ) : null}
             <div className="flex flex-wrap gap-3">
@@ -122,16 +151,9 @@ export function ScreenWorkspace() {
                 换一张 / 不要了
               </Button>
             </div>
-            {showNotice ? (
-              <DevelopingNotice feature="AI看屏幕">
-                <Button variant="soft" size="sm" onClick={loadExample}>
-                  先看一个例子
-                </Button>
-                <Button variant="ghost" size="sm" onClick={clear}>
-                  重新选一张
-                </Button>
-              </DevelopingNotice>
-            ) : null}
+            {analyzing ? <p role="status">正在看图，请稍候…</p> : null}
+            {error ? <p role="alert" className="text-danger">{error}，您可以再点一次「帮我看看」。</p> : null}
+            {result && !result.highlights.length ? <p className="text-sm text-muted">图片位置暂时无法准确圈出，请按文字步骤操作。</p> : null}
           </div>
         )}
       </div>

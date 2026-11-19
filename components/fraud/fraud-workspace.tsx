@@ -1,16 +1,17 @@
 "use client";
 
 import { ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DevelopingNotice } from "@/components/ui/developing-notice";
 import { Disclaimer } from "@/components/ui/disclaimer";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { UploadDropzone } from "@/components/ui/upload-dropzone";
+import { imageDataUrl, requestAnalysis } from "@/lib/analysis-client";
+import type { FraudReport } from "@/lib/types";
 import { DEMO_FRAUD_TEXT } from "@/lib/demo";
 
 const LEGEND = [
@@ -31,7 +32,17 @@ export function FraudWorkspace() {
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
-  const [showNotice, setShowNotice] = useState(false);
+  const [result, setResult] = useState<FraudReport | null>(null);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  function resetAnalysis() {
+    pending.current?.abort();
+    setAnalyzing(false);
+    setResult(null);
+    setError("");
+  }
 
   const previewUrl = useMemo(
     () => (file ? URL.createObjectURL(file) : null),
@@ -45,19 +56,32 @@ export function FraudWorkspace() {
 
   const ready = tab === "image" ? Boolean(file) : text.trim().length > 0;
 
-  function analyze() {
+  async function analyze() {
     if (!ready || analyzing) return;
+    const controller = new AbortController();
+    pending.current?.abort();
+    pending.current = controller;
     setAnalyzing(true);
-    window.setTimeout(() => {
-      setAnalyzing(false);
-      setShowNotice(true);
-    }, 700);
+    setError("");
+    setResult(null);
+    try {
+      const body = tab === "image" && file
+        ? { image: await imageDataUrl(file) }
+        : { text: text.trim() };
+      if (controller.signal.aborted) return;
+      const report = await requestAnalysis<FraudReport>("fraud", body, controller.signal);
+      if (!controller.signal.aborted) setResult(report);
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "分析失败，请稍后重试");
+    } finally {
+      if (pending.current === controller) setAnalyzing(false);
+    }
   }
 
   function useExample() {
     setTab("text");
     setText(DEMO_FRAUD_TEXT);
-    setShowNotice(false);
+    resetAnalysis();
     toast("已填入一条例子短信", { description: "这是一条骗子的短信，您看看像不像您收到的" });
   }
 
@@ -65,7 +89,7 @@ export function FraudWorkspace() {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="flex flex-col gap-4">
         <div className="surface-card p-4">
-          <Tabs value={tab} onValueChange={setTab}>
+          <Tabs value={tab} onValueChange={(value) => { resetAnalysis(); setTab(value); }}>
             <TabsList>
               <TabsTrigger value="image">发照片</TabsTrigger>
               <TabsTrigger value="text">贴文字</TabsTrigger>
@@ -83,7 +107,7 @@ export function FraudWorkspace() {
                     <span className="truncate text-sm text-muted">
                       {file.name}
                     </span>
-                    <Button variant="ghost" size="sm" onClick={() => setFile(null)}>
+                    <Button variant="ghost" size="sm" onClick={() => { resetAnalysis(); setFile(null); }}>
                       不要这张
                     </Button>
                   </div>
@@ -91,7 +115,7 @@ export function FraudWorkspace() {
               ) : (
                 <UploadDropzone
                   accept="image"
-                  onFile={setFile}
+                  onFile={(file) => { resetAnalysis(); setFile(file); }}
                   label="点一下这里，选择您收到的短信照片"
                   hint="我帮您看看是不是骗人的"
                 />
@@ -102,7 +126,7 @@ export function FraudWorkspace() {
                 rows={6}
                 value={text}
                 maxLength={2000}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => { resetAnalysis(); setText(e.target.value); }}
                 placeholder="把收到的短信或聊天内容贴到这里…"
                 aria-label="短信或聊天文字"
               />
@@ -127,19 +151,26 @@ export function FraudWorkspace() {
           </div>
         </div>
 
-        {showNotice ? (
-          <DevelopingNotice feature="AI反诈卫士">
-            <Button variant="soft" size="sm" onClick={useExample}>
-              先看一条例子
-            </Button>
-          </DevelopingNotice>
-        ) : (
-          <EmptyState
-            icon={ShieldAlert}
-            title="发照片，或贴一段文字"
-            description="我会帮您看看是不是诈骗，告诉您哪里可疑、该怎么办。"
-          />
-        )}
+        {analyzing ? <p role="status">正在分析，请稍候…</p> : null}
+        {error ? <p role="alert" className="surface-card p-4 text-danger">{error}，您可以再次点击「帮我看看」。</p> : null}
+        {result ? (
+          <section className="surface-card flex flex-col gap-4 p-5" aria-label="风险分析结果" aria-live="polite">
+            <h2 className="text-lg font-bold">分析结果</h2>
+            <Badge tone={result.riskLevel === "high" ? "danger" : result.riskLevel === "medium" ? "warn" : "safe"}>
+              {{ low: "低风险", medium: "中风险", high: "高风险" }[result.riskLevel]}
+            </Badge>
+            <h3 className="font-bold">哪里需要留心</h3>
+            <ul className="list-disc pl-5">{result.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul>
+            <h3 className="font-bold">安全建议</h3>
+            <ul className="list-disc pl-5">{result.suggestions.map((suggestion, i) => <li key={i}>{suggestion}</li>)}</ul>
+            <div className="rounded-2xl bg-surface2 p-4">
+              <h3 className="font-bold">现在这样做</h3>
+              <p>{result.recommendedAction}</p>
+            </div>
+          </section>
+        ) : !analyzing && !error ? (
+          <EmptyState icon={ShieldAlert} title="发照片，或贴一段文字" description="我会帮您看看是不是诈骗，告诉您哪里可疑、该怎么办。" />
+        ) : null}
         <Disclaimer variant="fraud" />
       </div>
 
