@@ -17,17 +17,17 @@ npx tsc --noEmit
 ## 环境变量
 
 复制 `.env.example` 为 `.env.local` 并填入密钥。`.env.local` 已被 gitignore，密钥仅服务端使用，绝不加 `NEXT_PUBLIC_` 前缀。
-首页和预设示例可无密钥体验。AI看屏幕与反诈分析需要配置真实模型。
+首页、预设示例和亲情守护可无密钥体验；四个 AI 模块（看屏幕/反诈/问答/文件）始终真实请求模型，未配置时页面显示配置错误提示。
 模板已填写 DeepSeek 的官方服务地址和 `deepseek-flash` 模型。在 `.env.local` 中填入 `DEEPSEEK_API_KEY` 即可分析截图和文字。
 如使用其他 OpenAI Chat Completions 兼容服务，填写 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、
 `OPENAI_VISION_MODEL` 和 `OPENAI_TEXT_MODEL`。视觉模型须支持图片输入，两个模型均须支持 JSON 对象输出。
 远程服务请使用 HTTPS 根地址，并保留服务商要求的 `/v1` 等路径。客户端会追加 `/chat/completions`。
 每次请求使用同一组的密钥、服务地址和对应模型。当两组均配置完整时优先使用 `OPENAI_*`。
-配置修改后重启服务。未配置密钥时接口返回 503，页面提示联系管理员。
+`MAX_UPLOAD_MB` 控制单文件上限（默认 10，封顶 10）。配置修改后重启服务。
 
 ## 技术栈
 
-Next.js 16（App Router）· TypeScript 严格模式 · Tailwind CSS v4 · Radix UI 无障碍原语 · lucide 图标 · sonner 提示。
+Next.js 16（App Router）· TypeScript 严格模式 · Tailwind CSS v4 · Radix UI 无障碍原语 · lucide 图标 · sonner 提示 · pdf-parse（服务端 PDF 文字提取）。
 
 ## 爷爷奶奶模式
 
@@ -38,29 +38,42 @@ Next.js 16（App Router）· TypeScript 严格模式 · Tailwind CSS v4 · Radix
 
 ```
 app/            首页 + screen/fraud/chat/doc/family 五个功能页
+app/api/        screen/fraud/chat/doc 四个服务端分析接口（Node runtime）
 components/
   layout/       顶栏、移动底栏、菜单抽屉、页脚、PageShell、长辈开关
   ui/           Button/Input/Textarea/Tabs/Dialog/Badge/Upload/EmptyState/Disclaimer/StepList 等
   home/         首页插画、功能列表、常见问题、价值带
   screen|fraud|chat|doc|family/  各页交互工作区
 context/        elder-mode.tsx
-lib/            utils / nav / storage / types / demo / speech
+lib/            ai（模型调用）/ analysis-handler（接口处理）/ analysis-client（前端请求）
+                validate（上传与结果校验）/ prompts / pdf / types / demo / speech / storage / nav / utils
 public/demo/    演示截图（挂号页、社区通知）
 ```
 
-## 阶段状态
+## 功能状态
 
-- 第一阶段（已完成）：工程初始化、设计系统、首页、全局导航、五页基础布局、爷爷奶奶模式、响应式。
-  所有按钮均有真实交互；AI 能力未接入处显示诚实的「开发中」反馈，不做静态假结果。
-- 模块一、二已补齐服务端调用与前端结果展示，真实模型验收需配置服务后执行。
-- AI看屏幕：上传截图 → 点击「帮我看看」→ 总结、步骤、位置标注。无法确定位置时使用文字步骤。
-- AI反诈卫士：粘贴文字或上传截图 → 点击「帮我看看」→ 风险等级、原因、安全建议、推荐操作与免责提示。
-- 上传接口限制 JPG/PNG/WebP 和 10MB 以内文件，校验 MIME 与文件头。分析内容只用于当次调用。
-- 模型等待上限 45 秒，每进程最多两个并行调用。失败后可重试，切换内容会取消当前浏览器请求并清除旧结果。
-- 问答与文件解读继续使用现有交互流程。
+四个 AI 模块均已真实接入模型，验收需配置服务后执行；亲情守护为本地版。
+
+- AI看屏幕：上传截图 → 点击「帮我看看」→ 总结、分步指引、归一化坐标位置圈注。无法确定位置时降级为文字步骤。
+- AI反诈卫士：粘贴文字或上传截图 → 点击「帮我看看」→ 风险等级（低/中/高）、可疑原因、安全建议、推荐操作与免责提示。
+- AI生活百事通：真实多轮对话，携带最近 6 条上下文；中文输入法组合期间 Enter 不误发送；失败可「再问一次」；回答可朗读，支持语音输入。
+- AI文件翻译官：PDF 走服务端文字提取（pdf-parse），照片走视觉模型；输出简单易懂版、重点事项、办理步骤、重要日期四板块，均可朗读。
+  扫描版 PDF 提不出文字时提示改拍照片；正文超 12000 字提示拆分上传。
+- 亲情守护：家人成员与提醒事项管理，数据存浏览器 localStorage，附教程快捷入口；云端同步未接入。
+
+服务端通用约束：
+
+- 上传限 JPG/PNG/WebP 图片与 PDF，单文件 10MB 以内，校验 MIME 与文件头；分析内容只用于当次调用。
+- 模型等待上限 45 秒，每进程最多两个并行调用；模型输出经严格结构校验后才展示。
+- 失败后可重试，切换内容会取消当前浏览器请求并清除旧结果。
 
 ## 部署（自有服务器）
 
 `next.config.ts` 已设 `output: "standalone"`。构建后将 `.next/standalone`、`.next/static`、`public` 部署到服务器，
 `node server.js` 启动（默认 3000 端口），前置 nginx 反代即可。环境变量在服务器侧配置。
-AI 接口依赖 Node.js 服务端，托管平台需支持服务端运行。单纯静态托管无法处理这两个接口。
+AI 接口依赖 Node.js 服务端，托管平台需支持服务端运行，单纯静态托管无法使用 AI 功能。
+`pdf-parse` 已列入 `serverExternalPackages`，PDF worker 与原生依赖通过 `outputFileTracingIncludes` 随 standalone 产物携带，无需手动补文件。
+
+## 协同约定
+
+仓库统一 LF 换行符；功能开发走分支 + Pull Request 合并到 main。
