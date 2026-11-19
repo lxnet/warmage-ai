@@ -60,7 +60,11 @@ export async function handleChat(request: Request) {
       for (const item of body.history) {
         if (!item || typeof item !== "object") throw new AnalysisError("对话内容有误，请清空后重新问");
         const { role, text } = item as { role?: unknown; text?: unknown };
-        if ((role !== "user" && role !== "assistant") || typeof text !== "string" || text.length > 2000) {
+        if (
+          (role !== "user" && role !== "assistant") ||
+          typeof text !== "string" ||
+          text.length > (role === "assistant" ? 4000 : 2000)
+        ) {
           throw new AnalysisError("对话内容有误，请清空后重新问");
         }
         history.push(`${role === "user" ? "长辈" : "助手"}：${text.trim()}`);
@@ -97,7 +101,10 @@ export async function handleDoc(request: Request) {
       if (!clean) {
         throw new AnalysisError("这份 PDF 是扫描图片版，提不出文字。请把纸张拍成照片发给我", 422);
       }
-      raw = await analyzeWithAI(DOC_PROMPT, `以下是从文件中提取的文字：\n${clean.slice(0, 12000)}`);
+      if (clean.length > 12000) {
+        throw new AnalysisError("这份 PDF 的正文太长，请拆成几份后分别上传", 422);
+      }
+      raw = await analyzeWithAI(DOC_PROMPT, `以下是从文件中提取的文字：\n${clean}`);
     } else {
       raw = await analyzeWithAI(DOC_PROMPT, "请把这张文件照片讲成大白话。", image);
     }
