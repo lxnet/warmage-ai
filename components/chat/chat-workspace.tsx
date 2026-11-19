@@ -1,9 +1,8 @@
 "use client";
 
-import { Mic, MicOff, Send, Trash2, Volume2, VolumeX } from "lucide-react";
+import { Mic, MicOff, RotateCw, Send, Trash2, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { BrandMark } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,20 +13,24 @@ import {
 } from "@/components/ui/dialog";
 import { Disclaimer } from "@/components/ui/disclaimer";
 import { Textarea } from "@/components/ui/textarea";
+import { requestAnalysis, type ChatHistoryItem } from "@/lib/analysis-client";
 import { QUICK_QUESTIONS } from "@/lib/demo";
 import { getRecognition, speak, stopSpeaking } from "@/lib/speech";
+import type { ChatReply } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Message = { id: string; role: "user" | "assistant"; text: string };
+type Message = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  status?: "pending" | "error";
+};
 
 const GREETING: Message = {
   id: "greeting",
   role: "assistant",
-  text: "您好！我是暖龄助手。手机怎么用、生活怎么办，都可以问我。我说话的本领还在学习，您可以先试试下面的说话和朗读。",
+  text: "您好！我是暖龄助手。手机怎么用、生活怎么办，都可以问我，我用大白话讲给您听。",
 };
-
-const PENDING_REPLY =
-  "这个问题我记下啦。回答的本领正在学习中，很快就能用大白话回您。您可以先点上面的「朗读」听听声音。";
 
 let seq = 0;
 const nextId = () => `m${Date.now()}-${seq++}`;
@@ -37,8 +40,10 @@ export function ChatWorkspace() {
   const [input, setInput] = useState("");
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [pending, setPending] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const recRef = useRef<ReturnType<typeof getRecognition>>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const booted = useRef(false);
 
   useEffect(() => {
@@ -50,18 +55,57 @@ export function ChatWorkspace() {
     booted.current = true;
     const q = new URLSearchParams(window.location.search).get("q");
     if (q) send(q);
-    return () => stopSpeaking();
+    return () => {
+      abortRef.current?.abort();
+      stopSpeaking();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function send(text: string) {
+  async function send(text: string) {
     const t = text.trim();
-    if (!t) return;
+    if (!t || pending) return;
+    stopSpeaking();
+    setSpeaking(false);
+    const history: ChatHistoryItem[] = messages
+      .filter((m) => m.id !== "greeting" && !m.status)
+      .slice(-6)
+      .map(({ role, text }) => ({ role, text }));
+    const replyId = nextId();
     setMessages((prev) => [
       ...prev,
       { id: nextId(), role: "user", text: t },
-      { id: nextId(), role: "assistant", text: PENDING_REPLY },
+      { id: replyId, role: "assistant", text: "正在想，请稍等…", status: "pending" },
     ]);
     setInput("");
+    setPending(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const reply = await requestAnalysis<ChatReply>("chat", { text: t, history }, controller.signal);
+      if (!controller.signal.aborted) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === replyId ? { id: m.id, role: m.role, text: reply.text } : m)),
+        );
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : "没回答上来，请再试一次";
+        setMessages((prev) =>
+          prev.map((m) => (m.id === replyId ? { ...m, text: message, status: "error" } : m)),
+        );
+      }
+    } finally {
+      if (abortRef.current === controller) setPending(false);
+    }
+  }
+
+  function retry(messageId: string) {
+    const index = messages.findIndex((m) => m.id === messageId);
+    const question = index > 0 ? messages[index - 1] : null;
+    if (!question || question.role !== "user") return;
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    send(question.text);
   }
 
   function toggleListen() {
@@ -99,7 +143,7 @@ export function ChatWorkspace() {
       setSpeaking(false);
       return;
     }
-    const last = [...messages].reverse().find((m) => m.role === "assistant");
+    const last = [...messages].reverse().find((m) => m.role === "assistant" && !m.status);
     if (!last) return;
     const ok = speak(last.text, () => setSpeaking(false));
     if (!ok) {
@@ -112,6 +156,8 @@ export function ChatWorkspace() {
   }
 
   function clearAll() {
+    abortRef.current?.abort();
+    setPending(false);
     stopSpeaking();
     setSpeaking(false);
     setMessages([GREETING]);
@@ -169,17 +215,26 @@ export function ChatWorkspace() {
                 ) : null}
                 <div
                   className={cn(
-                    "max-w-[80%] rounded-2xl px-4 py-2.5 leading-relaxed",
+                    "max-w-[80%] whitespace-pre-line rounded-2xl px-4 py-2.5 leading-relaxed",
                     m.role === "user"
                       ? "bg-primary-strong text-white"
                       : "bg-surface2 text-ink",
+                    m.status === "pending" && "animate-pulse text-muted",
+                    m.status === "error" && "text-danger",
                   )}
                 >
                   {m.text}
-                  {m.role === "assistant" && m.id !== "greeting" ? (
-                    <Badge tone="warn" className="mt-2 block w-fit px-2 py-0 text-xs">
-                      回答本领还在学
-                    </Badge>
+                  {m.status === "error" ? (
+                    <Button
+                      variant="soft"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => retry(m.id)}
+                      disabled={pending}
+                    >
+                      <RotateCw className="size-4" aria-hidden />
+                      再问一次
+                    </Button>
                   ) : null}
                 </div>
               </div>
@@ -195,7 +250,8 @@ export function ChatWorkspace() {
                 key={q}
                 type="button"
                 onClick={() => send(q)}
-                className="rounded-pill border border-line bg-surface px-3 py-1 text-sm text-muted transition-colors hover:border-primary hover:text-primary-strong"
+                disabled={pending}
+                className="rounded-pill border border-line bg-surface px-3 py-1 text-sm text-muted transition-colors hover:border-primary hover:text-primary-strong disabled:opacity-50"
               >
                 {q}
               </button>
@@ -225,7 +281,12 @@ export function ChatWorkspace() {
               aria-label="输入您的问题"
               className="flex-1"
             />
-            <Button onClick={() => send(input)} disabled={!input.trim()} title="发送" className="shrink-0">
+            <Button
+              onClick={() => send(input)}
+              disabled={!input.trim() || pending}
+              title="发送"
+              className="shrink-0"
+            >
               <Send className="size-5" aria-hidden />
             </Button>
           </div>

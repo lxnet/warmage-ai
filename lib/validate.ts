@@ -1,4 +1,4 @@
-import type { FraudReport, ScreenGuide } from "./types";
+import type { ChatReply, DocExplain, FraudReport, ScreenGuide } from "./types";
 
 export class AnalysisError extends Error {
   constructor(message: string, public status = 400) {
@@ -64,6 +64,20 @@ export function parseFraudReport(value: unknown): FraudReport {
   };
 }
 
+export function parseChatReply(value: unknown): ChatReply {
+  return { text: text(object(value).text) };
+}
+
+export function parseDocExplain(value: unknown): DocExplain {
+  const data = object(value);
+  return {
+    simple: text(data.simple),
+    keyPoints: list(data.keyPoints).map(text),
+    steps: list(data.steps, 0).map(text),
+    dates: list(data.dates, 0).map(text),
+  };
+}
+
 export function maxUploadBytes() {
   const size = Number(process.env.MAX_UPLOAD_MB || 10);
   return (Number.isFinite(size) && size > 0 ? Math.min(size, 10) : 10) * 1024 * 1024;
@@ -84,6 +98,22 @@ export function validateImage(value: unknown): string {
   const webp = bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
   const valid = { "image/png": png, "image/jpeg": jpeg, "image/webp": webp };
   if (!valid[match[1] as keyof typeof valid]) throw new AnalysisError("图片内容与格式不符，请重新选择图片");
+  return value;
+}
+
+export function validatePdf(value: unknown): string {
+  if (typeof value !== "string") throw new AnalysisError("请先选择 PDF 文件");
+  const match = /^data:application\/pdf;base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match || match[1].length % 4 !== 0) {
+    throw new AnalysisError("请上传 PDF 文件");
+  }
+  const bytes = Buffer.from(match[1], "base64");
+  if (!bytes.length || bytes.length > maxUploadBytes()) {
+    throw new AnalysisError("文件太大或为空，请选择较小的文件", 413);
+  }
+  if (bytes.toString("ascii", 0, 5) !== "%PDF-") {
+    throw new AnalysisError("文件内容不是 PDF，请重新选择");
+  }
   return value;
 }
 

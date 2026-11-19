@@ -1,10 +1,29 @@
 import "server-only";
 import { analyzeWithAI } from "./ai";
-import { FRAUD_PROMPT, SCREEN_PROMPT } from "./prompts";
-import { AnalysisError, parseFraudReport, parseScreenGuide, readAnalysisRequest, validateImage } from "./validate";
+import { extractPdfText } from "./pdf";
+import { CHAT_PROMPT, DOC_PROMPT, FRAUD_PROMPT, SCREEN_PROMPT } from "./prompts";
+import {
+  AnalysisError,
+  parseChatReply,
+  parseDocExplain,
+  parseFraudReport,
+  parseScreenGuide,
+  readAnalysisRequest,
+  validateImage,
+  validatePdf,
+} from "./validate";
+
+const HEADERS = { "Cache-Control": "no-store" };
+
+function failure(error: unknown) {
+  const known = error instanceof AnalysisError;
+  return Response.json(
+    { error: known ? error.message : "分析暂时遇到问题，请稍后重试" },
+    { status: known ? error.status : 500, headers: HEADERS },
+  );
+}
 
 export async function handleAnalysis(request: Request, feature: "screen" | "fraud") {
-  const headers = { "Cache-Control": "no-store" };
   try {
     const body = await readAnalysisRequest(request);
     const image = body.image === undefined ? undefined : validateImage(body.image);
@@ -21,12 +40,69 @@ export async function handleAnalysis(request: Request, feature: "screen" | "frau
     const instruction = text || (feature === "screen" ? "请解释这张截图，并教我下一步怎么操作。" : "请分析这张短信或聊天截图的诈骗风险。");
     const raw = await analyzeWithAI(prompt, instruction, image);
     const result = feature === "screen" ? parseScreenGuide(raw) : parseFraudReport(raw);
-    return Response.json(result, { headers });
+    return Response.json(result, { headers: HEADERS });
   } catch (error) {
-    const known = error instanceof AnalysisError;
-    return Response.json(
-      { error: known ? error.message : "分析暂时遇到问题，请稍后重试" },
-      { status: known ? error.status : 500, headers },
-    );
+    return failure(error);
+  }
+}
+
+export async function handleChat(request: Request) {
+  try {
+    const body = await readAnalysisRequest(request);
+    if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 2000) {
+      throw new AnalysisError("请把问题写在 2000 字以内");
+    }
+    const history: string[] = [];
+    if (body.history !== undefined) {
+      if (!Array.isArray(body.history) || body.history.length > 6) {
+        throw new AnalysisError("对话太长了，请清空后重新问");
+      }
+      for (const item of body.history) {
+        if (!item || typeof item !== "object") throw new AnalysisError("对话内容有误，请清空后重新问");
+        const { role, text } = item as { role?: unknown; text?: unknown };
+        if ((role !== "user" && role !== "assistant") || typeof text !== "string" || text.length > 2000) {
+          throw new AnalysisError("对话内容有误，请清空后重新问");
+        }
+        history.push(`${role === "user" ? "长辈" : "助手"}：${text.trim()}`);
+      }
+    }
+    const question = body.text.trim();
+    const instruction = history.length
+      ? `下面是我们之前的对话，供参考上下文：\n${history.join("\n")}\n\n我现在的问题：${question}`
+      : question;
+    const raw = await analyzeWithAI(CHAT_PROMPT, instruction);
+    return Response.json(parseChatReply(raw), { headers: HEADERS });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function handleDoc(request: Request) {
+  try {
+    const body = await readAnalysisRequest(request);
+    const image = body.image === undefined ? undefined : validateImage(body.image);
+    const pdf = body.pdf === undefined ? undefined : validatePdf(body.pdf);
+    if (image && pdf) throw new AnalysisError("一次请只发一个文件");
+    if (!image && !pdf) throw new AnalysisError("请先上传文件照片或 PDF 文件");
+    let raw: unknown;
+    if (pdf) {
+      const bytes = Buffer.from(pdf.slice(pdf.indexOf(",") + 1), "base64");
+      let extracted: string;
+      try {
+        extracted = await extractPdfText(bytes);
+      } catch {
+        throw new AnalysisError("这份 PDF 读不出来，请换一个文件，或把纸张拍成照片发给我", 422);
+      }
+      const clean = extracted.trim();
+      if (!clean) {
+        throw new AnalysisError("这份 PDF 是扫描图片版，提不出文字。请把纸张拍成照片发给我", 422);
+      }
+      raw = await analyzeWithAI(DOC_PROMPT, `以下是从文件中提取的文字：\n${clean.slice(0, 12000)}`);
+    } else {
+      raw = await analyzeWithAI(DOC_PROMPT, "请把这张文件照片讲成大白话。", image);
+    }
+    return Response.json(parseDocExplain(raw), { headers: HEADERS });
+  } catch (error) {
+    return failure(error);
   }
 }

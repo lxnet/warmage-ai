@@ -1,4 +1,4 @@
-import type { ScreenGuide } from "@/lib/types";
+import type { DocExplain, ScreenGuide } from "@/lib/types";
 
 /** 界面示例数据（非实时 AI 结果），用于演示标注与步骤 UI */
 export const DEMO_SCREEN: ScreenGuide = {
@@ -25,6 +25,27 @@ export const DEMO_SCREEN: ScreenGuide = {
 
 export const DEMO_FRAUD_TEXT =
   "【社保中心】您的社保账户已失效，请立即点击 http://shebao-verify.cn 补录信息，逾期将冻结账户。如需帮助请回复验证码 8842。";
+
+export const DEMO_DOC: DocExplain = {
+  simple:
+    "这是居委会的通知：社区给 65 岁以上的老年人免费体检。想去的话，挑一个上午，空腹带上身份证和医保卡，到社区卫生服务中心二楼就行。",
+  keyPoints: [
+    "65 岁以上老年人，免费体检",
+    "地点：社区卫生服务中心二楼",
+    "要带：身份证、医保卡",
+    "体检当天空腹，不要喝水吃东西",
+  ],
+  steps: [
+    "先看看自己满不满 65 岁，再挑一个方便的上午",
+    "当天早上不吃饭、不喝水",
+    "带上身份证和医保卡，到社区卫生服务中心二楼",
+    "跟着工作人员的安排，一项一项做完检查",
+  ],
+  dates: [
+    "体检时间：2026 年 12 月 5 日至 12 月 9 日，上午 8:00 — 11:30",
+    "通知落款：2026 年 11 月 20 日",
+  ],
+};
 
 export const QUICK_QUESTIONS = [
   "怎么和子女打微信视频？",

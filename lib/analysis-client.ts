@@ -9,7 +9,13 @@ export function imageDataUrl(file: Blob): Promise<string> {
   });
 }
 
-export async function requestAnalysis<T>(feature: "screen" | "fraud", body: { image?: string; text?: string }, signal: AbortSignal): Promise<T> {
+export type ChatHistoryItem = { role: "user" | "assistant"; text: string };
+
+export async function requestAnalysis<T>(
+  feature: "screen" | "fraud" | "chat" | "doc",
+  body: { image?: string; text?: string; pdf?: string; history?: ChatHistoryItem[] },
+  signal: AbortSignal,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api/${feature}`, {

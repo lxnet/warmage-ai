@@ -7,27 +7,59 @@ import {
   Footprints,
   ListChecks,
   ScanEye,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DevelopingNotice } from "@/components/ui/developing-notice";
 import { Disclaimer } from "@/components/ui/disclaimer";
 import { UploadDropzone } from "@/components/ui/upload-dropzone";
+import { imageDataUrl, requestAnalysis } from "@/lib/analysis-client";
+import { DEMO_DOC } from "@/lib/demo";
+import { speak, stopSpeaking } from "@/lib/speech";
+import type { DocExplain } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const SECTIONS = [
-  { icon: BookOpen, title: "简单易懂版", hint: "把整份文件讲成一段大白话" },
-  { icon: ListChecks, title: "重点事项", hint: "您需要记住的关键信息" },
-  { icon: Footprints, title: "办理步骤", hint: "先做什么、再做什么" },
-  { icon: CalendarDays, title: "重要日期", hint: "截止时间、办理时间" },
-];
+  { icon: BookOpen, title: "简单易懂版", key: "simple", hint: "把整份文件讲成一段大白话", tone: "text-ink", mark: "text-primary-strong" },
+  { icon: ListChecks, title: "重点事项", key: "keyPoints", hint: "您需要记住的关键信息", tone: "text-primary-strong", mark: "text-primary-strong" },
+  { icon: Footprints, title: "办理步骤", key: "steps", hint: "先做什么、再做什么", tone: "text-green-strong", mark: "text-green-strong" },
+  { icon: CalendarDays, title: "重要日期", key: "dates", hint: "截止时间、办理时间", tone: "text-danger", mark: "text-danger" },
+] as const;
+
+type SectionKey = (typeof SECTIONS)[number]["key"];
+
+function sectionSpeech(g: DocExplain, key: SectionKey): string {
+  switch (key) {
+    case "simple":
+      return g.simple;
+    case "keyPoints":
+      return g.keyPoints.length ? `重点事项：${g.keyPoints.join("；")}` : "";
+    case "steps":
+      return g.steps.length ? `办理步骤：${g.steps.map((s, i) => `第${i + 1}步，${s}`).join("；")}` : "";
+    case "dates":
+      return g.dates.length ? `重要日期：${g.dates.join("；")}` : "";
+  }
+}
+
+function allSpeech(g: DocExplain) {
+  return SECTIONS.map((s) => sectionSpeech(g, s.key)).filter(Boolean).join("。");
+}
 
 export function DocWorkspace() {
   const [file, setFile] = useState<File | null>(null);
   const [demo, setDemo] = useState(false);
+  const [example, setExample] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [showNotice, setShowNotice] = useState(false);
+  const [result, setResult] = useState<DocExplain | null>(null);
+  const [error, setError] = useState("");
+  const [speaking, setSpeaking] = useState<"all" | SectionKey | null>(null);
+  const pending = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => () => stopSpeaking(), []);
 
   const previewUrl = useMemo(
     () => (file ? URL.createObjectURL(file) : null),
@@ -42,34 +74,80 @@ export function DocWorkspace() {
   const isPdf = file?.type === "application/pdf" || /\.pdf$/i.test(file?.name ?? "");
   const imageUrl = demo ? "/demo/notice.png" : !isPdf ? previewUrl : null;
   const hasFile = Boolean(file) || demo;
+  const guide = example ? DEMO_DOC : result;
+
+  function reset() {
+    pending.current?.abort();
+    setAnalyzing(false);
+    setResult(null);
+    setError("");
+    setExample(false);
+    stopSpeaking();
+    setSpeaking(null);
+  }
 
   function onFile(f: File) {
+    reset();
     setFile(f);
     setDemo(false);
-    setShowNotice(false);
     toast.success("文件选好了", { description: f.name });
   }
 
   function loadExample() {
+    reset();
     setFile(null);
     setDemo(true);
-    setShowNotice(false);
-    toast("先看一个例子", { description: "一份社区体检通知" });
+    setExample(true);
+    toast("先看一个例子", { description: "这是预设示例，也可以点击「帮我讲明白」进行实时分析" });
   }
 
   function clear() {
+    reset();
     setFile(null);
     setDemo(false);
-    setShowNotice(false);
   }
 
-  function analyze() {
+  async function analyze() {
     if (!hasFile || analyzing) return;
+    const controller = new AbortController();
+    pending.current?.abort();
+    pending.current = controller;
     setAnalyzing(true);
-    window.setTimeout(() => {
-      setAnalyzing(false);
-      setShowNotice(true);
-    }, 700);
+    setError("");
+    setResult(null);
+    setExample(false);
+    stopSpeaking();
+    setSpeaking(null);
+    try {
+      const dataUrl = file
+        ? await imageDataUrl(file)
+        : await imageDataUrl(await (await fetch("/demo/notice.png", { signal: controller.signal })).blob());
+      if (controller.signal.aborted) return;
+      const body = file && isPdf ? { pdf: dataUrl } : { image: dataUrl };
+      const explain = await requestAnalysis<DocExplain>("doc", body, controller.signal);
+      if (!controller.signal.aborted) setResult(explain);
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "分析失败，请稍后重试");
+    } finally {
+      if (pending.current === controller) setAnalyzing(false);
+    }
+  }
+
+  function toggleSpeak(key: "all" | SectionKey) {
+    if (speaking === key) {
+      stopSpeaking();
+      setSpeaking(null);
+      return;
+    }
+    if (!guide) return;
+    const text = key === "all" ? allSpeech(guide) : sectionSpeech(guide, key);
+    if (!text) return;
+    const ok = speak(text, () => setSpeaking(null));
+    if (!ok) {
+      toast.error("您的浏览器还不支持朗读", { description: "可以换用 Chrome 浏览器再试" });
+      return;
+    }
+    setSpeaking(key);
   }
 
   return (
@@ -97,7 +175,7 @@ export function DocWorkspace() {
               <p className="truncate font-semibold text-ink">
                 {demo ? "例子 · 社区体检通知" : file?.name}
               </p>
-              {demo ? <Badge tone="warn">演示例子</Badge> : null}
+              {example ? <Badge tone="warn">演示例子 · 不是真的分析</Badge> : null}
             </div>
             {imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -113,7 +191,7 @@ export function DocWorkspace() {
                 </span>
                 <div>
                   <p className="font-bold text-ink">{file?.name}</p>
-                  <p className="text-sm text-muted">文件已选好</p>
+                  <p className="text-sm text-muted">PDF 文件已选好</p>
                 </div>
               </div>
             )}
@@ -122,17 +200,21 @@ export function DocWorkspace() {
                 <ScanEye className="size-5" aria-hidden />
                 帮我讲明白
               </Button>
+              <Button
+                variant="secondary"
+                onClick={() => toggleSpeak("all")}
+                disabled={!guide}
+                aria-pressed={speaking === "all"}
+              >
+                {speaking === "all" ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
+                {speaking === "all" ? "停止朗读" : "读给我听"}
+              </Button>
               <Button variant="secondary" onClick={clear}>
                 换一个 / 不要了
               </Button>
             </div>
-            {showNotice ? (
-              <DevelopingNotice feature="AI文件翻译官">
-                <Button variant="soft" size="sm" onClick={loadExample}>
-                  先看一个例子
-                </Button>
-              </DevelopingNotice>
-            ) : null}
+            {analyzing ? <p role="status">正在读文件，请稍候…</p> : null}
+            {error ? <p role="alert" className="text-danger">{error}，您可以再点一次「帮我讲明白」。</p> : null}
           </div>
         )}
         <Disclaimer variant="medical" />
@@ -141,15 +223,48 @@ export function DocWorkspace() {
       <aside className="flex flex-col gap-3">
         {SECTIONS.map((s) => {
           const Icon = s.icon;
+          const value = guide ? guide[s.key] : null;
+          const hasValue = value !== null && (typeof value === "string" || value.length > 0);
           return (
             <div key={s.title} className="surface-card p-4">
-              <p className="flex items-center gap-2 font-bold text-ink">
-                <Icon className="size-5 text-primary-strong" aria-hidden />
-                {s.title}
-              </p>
-              <p className="mt-2 rounded-xl border border-dashed border-line bg-surface2/60 px-3 py-3 text-sm text-muted">
-                {s.hint} · 讲好后，会写在这里
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-2 font-bold text-ink">
+                  <Icon className={cn("size-5", s.mark)} aria-hidden />
+                  {s.title}
+                </p>
+                {hasValue ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => toggleSpeak(s.key)}
+                    aria-pressed={speaking === s.key}
+                    title={`朗读${s.title}`}
+                  >
+                    {speaking === s.key ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
+                    <span className="sr-only">朗读{s.title}</span>
+                  </Button>
+                ) : null}
+              </div>
+              {value === null ? (
+                <p className="mt-2 rounded-xl border border-dashed border-line bg-surface2/60 px-3 py-3 text-sm text-muted">
+                  {s.hint} · 讲好后，会写在这里
+                </p>
+              ) : typeof value === "string" ? (
+                <p className={cn("mt-2 text-lg leading-relaxed", s.tone)}>{value}</p>
+              ) : value.length ? (
+                <ul className="mt-2 flex flex-col gap-2">
+                  {value.map((item, i) => (
+                    <li key={i} className={cn("flex gap-2 text-lg leading-relaxed", s.tone)}>
+                      <span className={cn("shrink-0 font-bold", s.mark)}>
+                        {s.key === "steps" ? `${i + 1}.` : "·"}
+                      </span>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-sm text-muted">文件里没提到这一项。</p>
+              )}
             </div>
           );
         })}
