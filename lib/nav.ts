@@ -1,7 +1,6 @@
 import {
   Camera,
   FileText,
-  HeartHandshake,
   Home,
   MessageCircle,
   ShieldAlert,
@@ -52,17 +51,10 @@ export const NAV_ITEMS: NavItem[] = [
     icon: FileText,
     tagline: "把复杂文件，讲成大白话。",
   },
-  {
-    href: "/family",
-    label: "亲情守护",
-    short: "亲情",
-    icon: HeartHandshake,
-    tagline: "让家人一起帮您。",
-  },
 ];
 
-/** 移动端底部导航（5 项），亲情守护通过首页与菜单进入 */
-export const MOBILE_NAV = NAV_ITEMS.filter((i) => i.href !== "/family");
+/** 移动端底部导航 */
+export const MOBILE_NAV = NAV_ITEMS;
 
 export function navItem(href: string) {
   return NAV_ITEMS.find((i) => i.href === href);

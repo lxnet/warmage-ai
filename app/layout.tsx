@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import { ElderModeProvider } from "@/context/elder-mode";
+import { FooterGate } from "@/components/layout/footer-gate";
 import { MobileNav } from "@/components/layout/mobile-nav";
-import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import "./globals.css";
 
@@ -41,10 +41,10 @@ export default function RootLayout({
             跳到主要内容
           </a>
           <SiteHeader />
-          <main id="main" className="flex-1 pb-24 lg:pb-0">
+          <main id="main" className="flex flex-1 flex-col pb-24 lg:pb-0">
             {children}
           </main>
-          <SiteFooter />
+          <FooterGate />
           <MobileNav />
           <Toaster
             position="top-center"

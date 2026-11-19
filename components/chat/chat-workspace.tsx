@@ -1,7 +1,7 @@
 "use client";
 
 import { Mic, MicOff, RotateCw, Send, Trash2, Volume2, VolumeX } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
@@ -165,9 +165,8 @@ export function ChatWorkspace() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="surface-card flex h-[62vh] min-h-[26rem] flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
           <p className="font-bold text-ink">和暖龄助手对话</p>
           <div className="flex items-center gap-1">
             <Button
@@ -203,60 +202,66 @@ export function ChatWorkspace() {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <div className="flex flex-col gap-3">
             {messages.map((m) => (
-              <div
-                key={m.id}
-                className={cn("flex gap-2", m.role === "user" ? "justify-end" : "justify-start")}
-              >
-                {m.role === "assistant" ? (
-                  <BrandMark className="mt-1 size-8 shrink-0" />
-                ) : null}
+              <Fragment key={m.id}>
                 <div
-                  className={cn(
-                    "max-w-[80%] whitespace-pre-line rounded-2xl px-4 py-2.5 leading-relaxed",
-                    m.role === "user"
-                      ? "bg-primary-strong text-white"
-                      : "bg-surface2 text-ink",
-                    m.status === "pending" && "animate-pulse text-muted",
-                    m.status === "error" && "text-danger",
-                  )}
+                  className={cn("flex gap-2", m.role === "user" ? "justify-end" : "justify-start")}
                 >
-                  {m.text}
-                  {m.status === "error" ? (
-                    <Button
-                      variant="soft"
-                      size="sm"
-                      className="mt-2"
-                      onClick={() => retry(m.id)}
-                      disabled={pending}
-                    >
-                      <RotateCw className="size-4" aria-hidden />
-                      再问一次
-                    </Button>
+                  {m.role === "assistant" ? (
+                    <BrandMark className="mt-1 size-8 shrink-0" />
                   ) : null}
+                  <div
+                    className={cn(
+                      "max-w-[80%] whitespace-pre-line rounded-2xl px-4 py-2.5 leading-relaxed",
+                      m.role === "user"
+                        ? "bg-primary-strong text-white"
+                        : "bg-surface2 text-ink",
+                      m.status === "pending" && "animate-pulse text-muted",
+                      m.status === "error" && "text-danger",
+                    )}
+                  >
+                    {m.text}
+                    {m.status === "error" ? (
+                      <Button
+                        variant="soft"
+                        size="sm"
+                        className="mt-2"
+                        onClick={() => retry(m.id)}
+                        disabled={pending}
+                      >
+                        <RotateCw className="size-4" aria-hidden />
+                        再问一次
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
+                {m.id === "greeting" && messages.length === 1 ? (
+                  <div className="ml-10 flex flex-col gap-2">
+                    <p className="text-sm text-muted">您可以先问问我：</p>
+                    <div className="flex flex-wrap gap-2">
+                      {QUICK_QUESTIONS.map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => send(q)}
+                          disabled={pending}
+                          className="rounded-pill border border-line bg-surface px-3 py-1.5 text-sm text-muted transition-colors hover:border-primary hover:text-primary-strong disabled:opacity-50"
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </Fragment>
             ))}
             <div ref={endRef} />
           </div>
         </div>
 
         <div className="border-t border-line px-4 py-3">
-          <div className="mb-2 flex flex-wrap gap-2">
-            {QUICK_QUESTIONS.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => send(q)}
-                disabled={pending}
-                className="rounded-pill border border-line bg-surface px-3 py-1 text-sm text-muted transition-colors hover:border-primary hover:text-primary-strong disabled:opacity-50"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
           <div className="flex items-end gap-2">
             <Button
               variant={listening ? "danger" : "secondary"}
@@ -291,8 +296,9 @@ export function ChatWorkspace() {
             </Button>
           </div>
         </div>
+      <div className="px-4 pb-4 pt-2">
+        <Disclaimer variant="general" />
       </div>
-      <Disclaimer variant="general" />
     </div>
   );
 }

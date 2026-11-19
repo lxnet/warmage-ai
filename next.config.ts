@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // AI 接口需要 Node.js 服务端。
-  output: "standalone",
+  // AI 接口需要 Node.js 服务端；Qoder Sites 静态版用 NEXT_OUTPUT=export 构建（需移除 app/api）。
+  output: process.env.NEXT_OUTPUT === "export" ? "export" : "standalone",
   // pdf-parse 依赖旧版 pdfjs，保持 Node 原生 require，避免打包问题。
   serverExternalPackages: ["pdf-parse"],
   outputFileTracingIncludes: {

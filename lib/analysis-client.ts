@@ -11,6 +11,9 @@ export function imageDataUrl(file: Blob): Promise<string> {
 
 export type ChatHistoryItem = { role: "user" | "assistant"; text: string };
 
+// Node 部署走 /api；Qoder Sites 静态版走平台 Function 入口。
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api";
+
 export async function requestAnalysis<T>(
   feature: "screen" | "fraud" | "chat" | "doc",
   body: { image?: string; text?: string; pdf?: string; history?: ChatHistoryItem[] },
@@ -18,7 +21,7 @@ export async function requestAnalysis<T>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api/${feature}`, {
+    response = await fetch(`${API_BASE}/${feature}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

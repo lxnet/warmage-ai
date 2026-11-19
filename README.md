@@ -17,7 +17,7 @@ npx tsc --noEmit
 ## 环境变量
 
 复制 `.env.example` 为 `.env.local` 并填入密钥。`.env.local` 已被 gitignore，密钥仅服务端使用，绝不加 `NEXT_PUBLIC_` 前缀。
-首页、预设示例和亲情守护可无密钥体验；四个 AI 模块（看屏幕/反诈/问答/文件）始终真实请求模型，未配置时页面显示配置错误提示。
+首页和预设示例可无密钥体验；四个 AI 模块（看屏幕/反诈/问答/文件）始终真实请求模型，未配置时页面显示配置错误提示。
 模板已填写 DeepSeek 的官方服务地址和 `deepseek-flash` 模型。在 `.env.local` 中填入 `DEEPSEEK_API_KEY` 即可分析截图和文字。
 如使用其他 OpenAI Chat Completions 兼容服务，填写 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、
 `OPENAI_VISION_MODEL` 和 `OPENAI_TEXT_MODEL`。视觉模型须支持图片输入，两个模型均须支持 JSON 对象输出。
@@ -37,29 +37,28 @@ Next.js 16（App Router）· TypeScript 严格模式 · Tailwind CSS v4 · Radix
 ## 目录结构
 
 ```
-app/            首页 + screen/fraud/chat/doc/family 五个功能页
+app/            首页 + screen/fraud/chat/doc 四个功能页
 app/api/        screen/fraud/chat/doc 四个服务端分析接口（Node runtime）
 components/
   layout/       顶栏、移动底栏、菜单抽屉、页脚、PageShell、长辈开关
   ui/           Button/Input/Textarea/Tabs/Dialog/Badge/Upload/EmptyState/Disclaimer/StepList 等
   home/         首页插画、功能列表、常见问题、价值带
-  screen|fraud|chat|doc|family/  各页交互工作区
+  screen|fraud|chat|doc/  各页交互工作区
 context/        elder-mode.tsx
 lib/            ai（模型调用）/ analysis-handler（接口处理）/ analysis-client（前端请求）
-                validate（上传与结果校验）/ prompts / pdf / types / demo / speech / storage / nav / utils
+                validate（上传与结果校验）/ prompts / pdf / types / demo / speech / nav / utils
 public/demo/    演示截图（挂号页、社区通知）
 ```
 
 ## 功能状态
 
-四个 AI 模块均已真实接入模型，验收需配置服务后执行；亲情守护为本地版。
+四个 AI 模块均已真实接入模型，验收需配置服务后执行。
 
 - AI看屏幕：上传截图 → 点击「帮我看看」→ 总结、分步指引、归一化坐标位置圈注。无法确定位置时降级为文字步骤。
 - AI反诈卫士：粘贴文字或上传截图 → 点击「帮我看看」→ 风险等级（低/中/高）、可疑原因、安全建议、推荐操作与免责提示。
 - AI生活百事通：真实多轮对话，携带最近 6 条上下文；中文输入法组合期间 Enter 不误发送；失败可「再问一次」；回答可朗读，支持语音输入。
 - AI文件翻译官：PDF 走服务端文字提取（pdf-parse），照片走视觉模型；输出简单易懂版、重点事项、办理步骤、重要日期四板块，均可朗读。
   扫描版 PDF 提不出文字时提示改拍照片；正文超 12000 字提示拆分上传。
-- 亲情守护：家人成员与提醒事项管理，数据存浏览器 localStorage，附教程快捷入口；云端同步未接入。
 
 服务端通用约束：
 

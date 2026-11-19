@@ -26,11 +26,6 @@ const META: Record<
     desc: "社区通知、政府公告、看病须知，我帮您把重点挑出来，讲成大白话。",
     tone: "bg-warn-soft text-warn",
   },
-  "/family": {
-    desc: "把家人加进来、记下重要日子、收藏常用教程。信息只留在您手机里，分享前会先问您。",
-    badge: "只存手机里",
-    tone: "bg-green-soft text-green-strong",
-  },
 };
 
 export function FeatureList() {
@@ -38,7 +33,7 @@ export function FeatureList() {
   return (
     <section className="container-page py-6">
       <SectionHeading
-        eyebrow="五大能力"
+        eyebrow="四大能力"
         title="我可以帮您做这些"
         description="挑一个您现在需要的，点进去就能用。"
         className="mb-5"
