@@ -44,30 +44,31 @@ export function ChatWorkspace() {
   const endRef = useRef<HTMLDivElement>(null);
   const recRef = useRef<ReturnType<typeof getRecognition>>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const booted = useRef(false);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
 
   useEffect(() => {
-    if (booted.current) return;
-    booted.current = true;
-    const q = new URLSearchParams(window.location.search).get("q");
-    if (q) send(q);
+    const q = new URLSearchParams(window.location.search).get("q")?.slice(0, 2000);
+    const initialSend = q ? window.setTimeout(() => send(q), 0) : undefined;
     return () => {
+      window.clearTimeout(initialSend);
       abortRef.current?.abort();
+      const rec = recRef.current;
+      recRef.current = null;
+      rec?.stop();
       stopSpeaking();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function send(text: string) {
+  async function send(text: string, context = messages) {
     const t = text.trim();
-    if (!t || pending) return;
+    if (!t || abortRef.current || recRef.current) return;
     stopSpeaking();
     setSpeaking(false);
-    const history: ChatHistoryItem[] = messages
+    const history: ChatHistoryItem[] = context
       .filter((m) => m.id !== "greeting" && !m.status)
       .slice(-6)
       .map(({ role, text }) => ({ role, text }));
@@ -96,22 +97,24 @@ export function ChatWorkspace() {
         );
       }
     } finally {
-      if (abortRef.current === controller) setPending(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setPending(false);
+      }
     }
   }
 
   function retry(messageId: string) {
     const index = messages.findIndex((m) => m.id === messageId);
     const question = index > 0 ? messages[index - 1] : null;
-    if (!question || question.role !== "user") return;
-    setMessages((prev) => prev.filter((m) => m.id !== messageId));
-    send(question.text);
+    if (!question || question.role !== "user" || abortRef.current || recRef.current) return;
+    setMessages((prev) => prev.filter((m) => m.id !== messageId && m.id !== question.id));
+    send(question.text, messages.slice(0, index - 1));
   }
 
   function toggleListen() {
-    if (listening) {
-      recRef.current?.stop();
-      setListening(false);
+    if (recRef.current) {
+      recRef.current.stop();
       return;
     }
     const rec = getRecognition();
@@ -123,18 +126,33 @@ export function ChatWorkspace() {
     }
     recRef.current = rec;
     rec.onresult = (e) => {
+      if (recRef.current !== rec) return;
       const transcript = Array.from(e.results)
+        .slice(e.resultIndex ?? 0)
         .map((r) => r[0]?.transcript ?? "")
-        .join("");
-      setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        .join("").trim();
+      if (transcript) {
+        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript).slice(0, 2000));
+      }
     };
-    rec.onerror = () => {
+    const finish = () => {
+      if (recRef.current !== rec) return;
+      recRef.current = null;
       setListening(false);
+    };
+    const fail = () => {
+      if (recRef.current !== rec) return;
+      finish();
       toast.error("刚才没听清", { description: "请再说一遍，或直接打字" });
     };
-    rec.onend = () => setListening(false);
+    rec.onerror = fail;
+    rec.onend = finish;
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      fail();
+    }
   }
 
   function toggleSpeak() {
@@ -157,6 +175,7 @@ export function ChatWorkspace() {
 
   function clearAll() {
     abortRef.current?.abort();
+    abortRef.current = null;
     setPending(false);
     stopSpeaking();
     setSpeaking(false);

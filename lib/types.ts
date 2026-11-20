@@ -26,6 +26,9 @@ export type FraudReport = {
 
 export type ChatReply = { text: string };
 
+export type HelpKind = "chat" | "screen" | "fraud" | "doc";
+export type HelpRoute = { kind: HelpKind; reply?: string };
+
 export type DocExplain = {
   simple: string;
   keyPoints: string[];

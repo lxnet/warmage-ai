@@ -1,3 +1,6 @@
+export type HelpKind = "chat" | "screen" | "fraud" | "doc";
+export type HelpRoute = { kind: HelpKind; reply?: string };
+
 export class AnalysisError extends Error {
   constructor(message: string, public status = 400) {
     super(message);
@@ -64,6 +67,16 @@ export function parseFraudReport(value: unknown) {
 
 export function parseChatReply(value: unknown) {
   return { text: text(object(value).text) };
+}
+
+export function parseHelpRoute(value: unknown): HelpRoute {
+  const data = object(value);
+  const kind = data.kind;
+  if (!["chat", "screen", "fraud", "doc"].includes(kind as string)) {
+    throw new AnalysisError("分析结果缺少处理方式，请再试一次", 502);
+  }
+  const reply = data.reply === undefined ? undefined : text(data.reply);
+  return { kind: kind as HelpKind, reply };
 }
 
 export function parseDocExplain(value: unknown) {

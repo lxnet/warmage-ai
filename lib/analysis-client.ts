@@ -15,7 +15,7 @@ export type ChatHistoryItem = { role: "user" | "assistant"; text: string };
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api";
 
 export async function requestAnalysis<T>(
-  feature: "screen" | "fraud" | "chat" | "doc",
+  feature: "screen" | "fraud" | "chat" | "doc" | "help",
   body: { image?: string; text?: string; pdf?: string; history?: ChatHistoryItem[] },
   signal: AbortSignal,
 ): Promise<T> {

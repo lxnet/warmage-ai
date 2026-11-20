@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck -- vendored pdfjs-dist 浏览器构建，无类型声明
 import { getDocument } from "./vendor/pdf.mjs";
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -28,9 +29,10 @@ const TIPS = [
 ];
 
 export function FraudWorkspace() {
+  const searchParams = useSearchParams();
   const [tab, setTab] = useState("text");
   const [file, setFile] = useState<File | null>(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => (searchParams.get("q") ?? "").slice(0, 2000));
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<FraudReport | null>(null);
   const [error, setError] = useState("");

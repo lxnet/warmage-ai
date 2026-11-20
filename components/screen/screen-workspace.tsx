@@ -10,7 +10,7 @@ import { Disclaimer } from "@/components/ui/disclaimer";
 import { StepList } from "@/components/ui/step-list";
 import { UploadDropzone } from "@/components/ui/upload-dropzone";
 import { imageDataUrl, requestAnalysis } from "@/lib/analysis-client";
-import type { ScreenGuide } from "@/lib/types";
+import type { ChatReply, ScreenGuide } from "@/lib/types";
 import { DEMO_SCREEN } from "@/lib/demo";
 
 const HOW = [
@@ -27,8 +27,18 @@ export function ScreenWorkspace() {
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<ScreenGuide | null>(null);
   const [error, setError] = useState("");
+  const [coachIndex, setCoachIndex] = useState(0);
+  const [allSteps, setAllSteps] = useState(false);
+  const [coachReasons, setCoachReasons] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [coachHint, setCoachHint] = useState("");
+  const [coachError, setCoachError] = useState("");
   const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  const coachPending = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pending.current?.abort();
+    coachPending.current?.abort();
+  }, []);
 
   const previewUrl = useMemo(
     () => (file ? URL.createObjectURL(file) : null),
@@ -43,11 +53,22 @@ export function ScreenWorkspace() {
   const imageUrl = demo ? "/demo/hospital.png" : previewUrl;
   const hasImage = Boolean(imageUrl);
 
+  function resetCoach() {
+    coachPending.current?.abort();
+    setCoachIndex(0);
+    setAllSteps(false);
+    setCoachReasons(false);
+    setAsking(false);
+    setCoachHint("");
+    setCoachError("");
+  }
+
   function onFile(f: File) {
     setFile(f);
     setDemo(false);
     setExample(false);
     pending.current?.abort();
+    resetCoach();
     setAnalyzing(false);
     setResult(null);
     setError("");
@@ -59,6 +80,7 @@ export function ScreenWorkspace() {
     setDemo(true);
     setExample(true);
     pending.current?.abort();
+    resetCoach();
     setAnalyzing(false);
     setResult(null);
     setError("");
@@ -70,6 +92,7 @@ export function ScreenWorkspace() {
     setDemo(false);
     setExample(false);
     pending.current?.abort();
+    resetCoach();
     setAnalyzing(false);
     setResult(null);
     setError("");
@@ -80,6 +103,7 @@ export function ScreenWorkspace() {
     const controller = new AbortController();
     pending.current?.abort();
     pending.current = controller;
+    resetCoach();
     setAnalyzing(true);
     setError("");
     setResult(null);
@@ -99,6 +123,40 @@ export function ScreenWorkspace() {
   }
 
   const guide = example ? DEMO_SCREEN : result;
+  const coachDone = guide ? coachIndex >= guide.steps.length : false;
+
+  function nextStep() {
+    if (!guide) return;
+    setCoachIndex((index) => Math.min(index + 1, guide.steps.length));
+    setCoachReasons(false);
+    setCoachHint("");
+    setCoachError("");
+  }
+
+  async function askCoach(reason: "没找到" | "不敢点") {
+    const step = guide?.steps[coachIndex];
+    if (!step || asking) return;
+    const controller = new AbortController();
+    coachPending.current?.abort();
+    coachPending.current = controller;
+    setAsking(true);
+    setCoachReasons(false);
+    setCoachHint("");
+    setCoachError("");
+    try {
+      const reply = await requestAnalysis<ChatReply>("chat", {
+        text: `页面：${guide?.summary.slice(0, 400)}\n第 ${coachIndex + 1} 步「${step.title.slice(0, 200)}」：${step.detail.slice(0, 800)}\n我${reason}。请根据已有信息给我一个更具体的下一步。无法确定位置或后果时，请先让我核对页面。`,
+      }, controller.signal);
+      if (!controller.signal.aborted) setCoachHint(reply.text);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setCoachError(error instanceof Error ? error.message : "没问成功，请再试一次");
+        setCoachReasons(true);
+      }
+    } finally {
+      if (coachPending.current === controller) setAsking(false);
+    }
+  }
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -129,17 +187,78 @@ export function ScreenWorkspace() {
               </p>
               {example ? <Badge tone="warn">演示例子 · 不是真的分析</Badge> : null}
             </div>
+            {/* 数量不匹配时只做文字分步，保留已经验证过的全量高亮。 */}
             <AnnotationOverlay
               src={imageUrl!}
               alt={demo ? "医院预约挂号页面示例" : "您选的照片"}
               regions={guide?.highlights ?? []}
+              activeIndex={guide && !allSteps && guide.highlights.length === guide.steps.length ? coachIndex : undefined}
             />
             {guide ? (
               <div className="rounded-2xl bg-surface2 p-4">
-                <p className="mb-3 leading-relaxed text-ink">
-                  {guide.summary}
-                </p>
-                <StepList steps={guide.steps} />
+                <p className="mb-4 leading-relaxed text-ink">{guide.summary}</p>
+                {allSteps ? (
+                  <StepList steps={guide.steps} />
+                ) : coachDone ? (
+                  <div role="status" className="rounded-2xl bg-primary-soft p-5 text-center">
+                    <p className="text-2xl font-bold text-primary-strong">都做完啦</p>
+                    <p className="mt-2 text-muted">如果页面还没变化，可以换一张照片再让我看看。</p>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="mb-3 font-semibold text-primary-strong">
+                      第 {coachIndex + 1} 步，共 {guide.steps.length} 步
+                    </p>
+                    <StepList steps={[guide.steps[coachIndex]]} />
+                  </div>
+                )}
+                {!allSteps && !coachDone ? (
+                  <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+                    <Button size="lg" onClick={nextStep} disabled={asking}>
+                      {coachIndex === guide.steps.length - 1 ? "我做好了，完成" : "我做好了，下一步"}
+                    </Button>
+                    <Button
+                      size="lg"
+                      variant="secondary"
+                      onClick={() => {
+                        setCoachReasons((visible) => !visible);
+                        setCoachError("");
+                      }}
+                      disabled={asking}
+                      aria-expanded={coachReasons}
+                    >
+                      没找到 / 不敢点
+                    </Button>
+                  </div>
+                ) : null}
+                {coachReasons && !coachDone && !allSteps ? (
+                  <div className="mt-4 rounded-2xl border border-line bg-surface p-4">
+                    <p className="font-semibold text-ink">您遇到的是哪种情况？</p>
+                    <div className="mt-3 flex flex-wrap gap-3">
+                      <Button variant="soft" onClick={() => askCoach("没找到")} disabled={asking}>没找到</Button>
+                      <Button variant="soft" onClick={() => askCoach("不敢点")} disabled={asking}>不敢点</Button>
+                    </div>
+                  </div>
+                ) : null}
+                {asking && !allSteps ? <p role="status" className="mt-4 text-muted">正在为您问得更细一些，请稍候…</p> : null}
+                {coachHint && !allSteps ? (
+                  <div role="status" className="mt-4 rounded-2xl bg-surface p-4">
+                    <p className="font-bold text-ink">再给您说得细一点</p>
+                    <p className="mt-1 whitespace-pre-line leading-relaxed text-ink">{coachHint}</p>
+                  </div>
+                ) : null}
+                {coachError && !allSteps ? <p role="alert" className="mt-4 text-danger">{coachError}</p> : null}
+                <Button
+                  size="lg"
+                  variant="soft"
+                  className="mt-5 w-full"
+                  onClick={() => {
+                    setAllSteps((visible) => !visible);
+                    setCoachReasons(false);
+                  }}
+                >
+                  {allSteps ? "回到一步一教" : "把全部步骤给我看"}
+                </Button>
               </div>
             ) : null}
             <div className="flex flex-wrap gap-3">

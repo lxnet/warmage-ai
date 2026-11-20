@@ -10,6 +10,7 @@ export type RecognitionLike = {
 };
 
 export type RecognitionEventLike = {
+  resultIndex?: number;
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
 };
 

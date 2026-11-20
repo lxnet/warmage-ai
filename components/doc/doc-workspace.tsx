@@ -10,11 +10,13 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Disclaimer } from "@/components/ui/disclaimer";
+import { Textarea } from "@/components/ui/textarea";
 import { UploadDropzone } from "@/components/ui/upload-dropzone";
 import { imageDataUrl, requestAnalysis } from "@/lib/analysis-client";
 import { DEMO_DOC } from "@/lib/demo";
@@ -49,6 +51,8 @@ function allSpeech(g: DocExplain) {
 }
 
 export function DocWorkspace() {
+  const searchParams = useSearchParams();
+  const [text, setText] = useState(() => (searchParams.get("q") ?? "").slice(0, 12000));
   const [file, setFile] = useState<File | null>(null);
   const [demo, setDemo] = useState(false);
   const [example, setExample] = useState(false);
@@ -74,6 +78,7 @@ export function DocWorkspace() {
   const isPdf = file?.type === "application/pdf" || /\.pdf$/i.test(file?.name ?? "");
   const imageUrl = demo ? "/demo/notice.png" : !isPdf ? previewUrl : null;
   const hasFile = Boolean(file) || demo;
+  const ready = hasFile || Boolean(text.trim());
   const guide = example ? DEMO_DOC : result;
 
   function reset() {
@@ -108,7 +113,7 @@ export function DocWorkspace() {
   }
 
   async function analyze() {
-    if (!hasFile || analyzing) return;
+    if (!ready || analyzing) return;
     const controller = new AbortController();
     pending.current?.abort();
     pending.current = controller;
@@ -119,11 +124,17 @@ export function DocWorkspace() {
     stopSpeaking();
     setSpeaking(null);
     try {
-      const dataUrl = file
-        ? await imageDataUrl(file)
-        : await imageDataUrl(await (await fetch("/demo/notice.png", { signal: controller.signal })).blob());
-      if (controller.signal.aborted) return;
-      const body = file && isPdf ? { pdf: dataUrl } : { image: dataUrl };
+      let body: { image?: string; pdf?: string; text?: string };
+      if (!hasFile) {
+        body = { text: text.trim() };
+      } else {
+        const dataUrl = file
+          ? await imageDataUrl(file)
+          : await imageDataUrl(await (await fetch("/demo/notice.png", { signal: controller.signal })).blob());
+        if (controller.signal.aborted) return;
+        body = file && isPdf ? { pdf: dataUrl } : { image: dataUrl };
+        if (text.trim()) body.text = text.trim();
+      }
       const explain = await requestAnalysis<DocExplain>("doc", body, controller.signal);
       if (!controller.signal.aborted) setResult(explain);
     } catch (error) {
@@ -153,6 +164,38 @@ export function DocWorkspace() {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex flex-col gap-4">
+        <div className="surface-card p-4">
+          <label htmlFor="doc-text" className="font-bold text-ink">通知或文件里的文字</label>
+          <Textarea
+            id="doc-text"
+            rows={4}
+            value={text}
+            maxLength={12000}
+            onChange={(event) => {
+              reset();
+              setText(event.target.value);
+            }}
+            placeholder="把通知、单据上的文字贴到这里，也可以选下方照片或 PDF…"
+            aria-label="通知或文件文字"
+            className="mt-2"
+          />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            {!hasFile ? (
+              <Button onClick={analyze} loading={analyzing} disabled={!ready}>
+                <ScanEye className="size-5" aria-hidden />
+                帮我讲明白
+              </Button>
+            ) : <span className="text-sm text-muted">也可以补充说明，和文件一起发给我。</span>}
+            {!hasFile && guide ? (
+              <Button variant="secondary" onClick={() => toggleSpeak("all")} aria-pressed={speaking === "all"}>
+                {speaking === "all" ? "停止朗读" : "读给我听"}
+              </Button>
+            ) : null}
+            <span className="text-sm text-muted">{text.length} 字</span>
+          </div>
+          {!hasFile && analyzing ? <p role="status" className="mt-3">正在读文字，请稍候…</p> : null}
+          {!hasFile && error ? <p role="alert" className="mt-3 text-danger">{error}，您可以再试一次。</p> : null}
+        </div>
         {!hasFile ? (
           <>
             <UploadDropzone

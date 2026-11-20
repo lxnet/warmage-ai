@@ -1,4 +1,4 @@
-import { handleAnalysis, handleChat, handleDoc } from "./analysis.ts";
+import { handleAnalysis, handleChat, handleDoc, handleHelp } from "./analysis.ts";
 
 // 网关会把函数名段替换为物理名，只按路径末段路由。
 export async function handler(request: Request): Promise<Response> {
@@ -12,6 +12,8 @@ export async function handler(request: Request): Promise<Response> {
       return handleAnalysis(request, feature);
     case "chat":
       return handleChat(request);
+    case "help":
+      return handleHelp(request);
     case "doc":
       return handleDoc(request);
     default:
