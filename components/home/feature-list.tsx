@@ -10,9 +10,7 @@ const META: Record<
 > = {
   "/screen": {
     desc: "把手机画面拍下来发给我，我看懂后，一步步告诉您点哪里，还会在图上标出来。",
-    badge: "核心功能",
     tone: "bg-primary-soft text-primary-strong",
-    featured: true,
   },
   "/fraud": {
     desc: "把短信或聊天内容发给我，我帮您看看是不是诈骗，告诉您该怎么办。",
@@ -33,9 +31,9 @@ export function FeatureList() {
   return (
     <section className="container-page py-6">
       <SectionHeading
-        eyebrow="四大能力"
-        title="我可以帮您做这些"
-        description="挑一个您现在需要的，点进去就能用。"
+        eyebrow="更多功能"
+        title="也可以自己挑一个功能"
+        description="熟悉的老入口还在这里，点进去就能用。"
         className="mb-5"
       />
       <div className="surface-card divide-y divide-line overflow-hidden">

@@ -1,11 +1,12 @@
 import { analyzeWithAI } from "./ai.ts";
 import { extractPdfText } from "./pdf.ts";
-import { CHAT_PROMPT, DOC_PROMPT, FRAUD_PROMPT, SCREEN_PROMPT } from "./prompts.ts";
+import { CHAT_PROMPT, DOC_PROMPT, FRAUD_PROMPT, HELP_ROUTE_PROMPT, SCREEN_PROMPT } from "./prompts.ts";
 import {
   AnalysisError,
   parseChatReply,
   parseDocExplain,
   parseFraudReport,
+  parseHelpRoute,
   parseScreenGuide,
   readAnalysisRequest,
   validateImage,
@@ -40,6 +41,20 @@ export async function handleAnalysis(request: Request, feature: "screen" | "frau
     const raw = await analyzeWithAI(prompt, instruction, image);
     const result = feature === "screen" ? parseScreenGuide(raw) : parseFraudReport(raw);
     return Response.json(result, { headers: HEADERS });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function handleHelp(request: Request) {
+  try {
+    const body = await readAnalysisRequest(request);
+    if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 2000) {
+      throw new AnalysisError("请说或写清楚您遇到的困难");
+    }
+    const image = body.image === undefined ? undefined : validateImage(body.image);
+    const raw = await analyzeWithAI(HELP_ROUTE_PROMPT, body.text.trim(), image);
+    return Response.json(parseHelpRoute(raw), { headers: HEADERS });
   } catch (error) {
     return failure(error);
   }
@@ -85,8 +100,12 @@ export async function handleDoc(request: Request) {
     const body = await readAnalysisRequest(request);
     const image = body.image === undefined ? undefined : validateImage(body.image);
     const pdf = body.pdf === undefined ? undefined : validatePdf(body.pdf);
+    if (body.text !== undefined && (typeof body.text !== "string" || body.text.length > 12000)) {
+      throw new AnalysisError("文件文字请控制在 12000 字以内");
+    }
+    const text = typeof body.text === "string" ? body.text.trim() : "";
     if (image && pdf) throw new AnalysisError("一次请只发一个文件");
-    if (!image && !pdf) throw new AnalysisError("请先上传文件照片或 PDF 文件");
+    if (!image && !pdf && !text) throw new AnalysisError("请上传文件、照片或填写文件文字");
     let raw: unknown;
     if (pdf) {
       const bytes = Uint8Array.from(atob(pdf.slice(pdf.indexOf(",") + 1)), (c) => c.charCodeAt(0));
@@ -103,9 +122,11 @@ export async function handleDoc(request: Request) {
       if (clean.length > 12000) {
         throw new AnalysisError("这份 PDF 的正文太长，请拆成几份后分别上传", 422);
       }
-      raw = await analyzeWithAI(DOC_PROMPT, `以下是从文件中提取的文字：\n${clean}`);
+      raw = await analyzeWithAI(DOC_PROMPT, `以下是从文件中提取的文字：\n${clean}${text ? `\n\n补充说明：${text}` : ""}`);
+    } else if (image) {
+      raw = await analyzeWithAI(DOC_PROMPT, text ? `请把这张文件照片讲成大白话。\n补充说明：${text}` : "请把这张文件照片讲成大白话。", image);
     } else {
-      raw = await analyzeWithAI(DOC_PROMPT, "请把这张文件照片讲成大白话。", image);
+      raw = await analyzeWithAI(DOC_PROMPT, `请把下面的文件文字讲成大白话：\n${text}`);
     }
     return Response.json(parseDocExplain(raw), { headers: HEADERS });
   } catch (error) {

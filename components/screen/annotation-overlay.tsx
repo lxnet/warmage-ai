@@ -8,11 +8,13 @@ export function AnnotationOverlay({
   src,
   alt,
   regions,
+  activeIndex,
   className,
 }: {
   src: string;
   alt: string;
   regions: Region[];
+  activeIndex?: number;
   className?: string;
 }) {
   return (
@@ -20,6 +22,7 @@ export function AnnotationOverlay({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt={alt} className="block h-auto w-full" />
       {regions.map((raw, i) => {
+        if (activeIndex != null && i !== activeIndex) return null;
         const r = clampRegion(raw);
         const style = {
           left: `${r.x * 100}%`,
@@ -36,7 +39,7 @@ export function AnnotationOverlay({
             <span className="absolute -top-3 left-2 max-w-[90%] truncate rounded-pill bg-primary-strong px-2.5 py-0.5 text-xs font-bold text-white shadow-soft">
               {i + 1} · {r.label}
             </span>
-            {i === 0 ? (
+            {(activeIndex == null ? i === 0 : i === activeIndex) ? (
               <Pointer
                 className="animate-tap absolute -bottom-5 -right-3 size-9 text-primary-strong drop-shadow"
                 aria-hidden
